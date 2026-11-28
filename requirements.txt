@@ -1,0 +1,4 @@
+pandas>=2.2
+numpy>=1.26
+yfinance>=1.8
+pandas_market_calendars>=5.0
