@@ -2,8 +2,11 @@ name: 更新看板
 
 on:
   schedule:
-    # 22:30 UTC = 北京时间 06:30（周二至周六），美股收盘之后
+    # GitHub 的定时任务偶尔会被延迟或跳过，所以每天排三次，任何一次跑成功就是最新数据
+    # 北京时间 06:30 / 09:15 / 12:15（周二至周六），都在美股收盘之后
     - cron: "30 22 * * 1-5"
+    - cron: "15 1 * * 2-6"
+    - cron: "15 4 * * 2-6"
   push:
     branches: [main]
     paths:
@@ -25,9 +28,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,9 +52,18 @@ jobs:
             git push
           fi
 
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  # 发布单独一步（GitHub 官方推荐的写法），避免上传后马上发布找不到文件
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
       - id: deploy
         uses: actions/deploy-pages@v4
