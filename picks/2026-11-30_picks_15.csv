@@ -1,0 +1,16 @@
+ticker,name,model_rank,model_score,times_dropped_of_5,weight
+KOS,Kosmos Energy Ltd,1,0.2726,0,0.066667
+REI,Ring Energy Inc.,4,0.1354,0,0.066667
+TALO,Talos Energy Inc.,5,0.1349,0,0.066667
+INTC,Intel Corp,7,0.1197,1,0.066667
+CAL,Caleres Inc.,9,0.1103,0,0.066667
+PBF,Pbf Energy Inc.,10,0.1103,0,0.066667
+CABA,Cabaletta Bio Inc.,12,0.1031,1,0.066667
+F,Ford Motor Co,13,0.102,0,0.066667
+VHI,Valhi Inc.,14,0.1017,0,0.066667
+MU,Micron Technology Inc.,15,0.0987,0,0.066667
+GERN,Geron Corp,16,0.098,0,0.066667
+BHC,Bausch Health Companies Inc.,17,0.0976,0,0.066667
+AMD,Advanced Micro Devices Inc.,18,0.0975,0,0.066667
+PLTK,Playtika Holding Corp,19,0.0931,0,0.066667
+VET,Vermilion Energy Inc.,20,0.0901,0,0.066667
