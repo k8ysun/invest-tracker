@@ -58,6 +58,22 @@ def first_session_on_or_after(d: date) -> date:
     return sessions(d, d + timedelta(days=15))[0]
 
 
+CLOSE_LAG = timedelta(minutes=20)  # 收盘后等 20 分钟，Yahoo 才有当天的收盘价
+
+
+def session_closes(start: date, end: date) -> list[tuple[date, datetime]]:
+    """[(交易日, 收盘时刻 UTC)]，含提前收盘的半天交易日。"""
+    sch = CAL.schedule(start_date=start.isoformat(), end_date=end.isoformat())
+    return [(i.date(), c.to_pydatetime()) for i, c in zip(sch.index, sch["market_close"])]
+
+
+def last_closed_session(now: datetime) -> date:
+    """now 时刻已经收盘（+20 分钟）的最近一个交易日。盘中运行时不会把当天的盘中价当成收盘价。"""
+    d = now.date()
+    done = [s for s, c in session_closes(d - timedelta(days=15), d + timedelta(days=1)) if c + CLOSE_LAG <= now]
+    return done[-1]
+
+
 # ---------------------------------------------------------------- 读组合
 DATE_RE = re.compile(r"(20\d{2})[-_]?([01]\d)[-_]?([0-3]\d)")
 HEADER_DATE_RE = re.compile(r"^close_(20\d{2})_(\d{2})_(\d{2})$", re.I)
@@ -266,7 +282,9 @@ def max_drawdown(values: np.ndarray) -> float:
 
 def build(mock: bool, as_of: date | None) -> dict:
     ports, errors = load_portfolios()
-    today = as_of or datetime.now(timezone.utc).date()
+    now = datetime.now(timezone.utc)
+    # “今天” = 最近一个已经收盘的交易日（--as-of 测试时直接用指定日期）
+    today = as_of or last_closed_session(now)
     all_tickers = sorted({h["ticker"] for p in ports for h in p["holdings"]} | {b for b, _ in BENCHMARKS})
     prices = {}
     if ports:
@@ -354,6 +372,9 @@ def build(mock: bool, as_of: date | None) -> dict:
         "benchmarks": [{"ticker": b, "name": n} for b, n in BENCHMARKS],
         "portfolios": out_ports,
         "errors": errors,
+        # 网页用它判断“数据是不是到最近一个收盘日”，不是就自动触发更新
+        "closes": [[d.isoformat(), int(c.timestamp() * 1000)]
+                   for d, c in session_closes(today - timedelta(days=10), today + timedelta(days=150))],
     }
 
 

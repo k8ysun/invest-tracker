@@ -51,6 +51,8 @@ button, input, select { font: inherit; color: inherit; }
 .btn:hover { background: var(--hover); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .banner { padding: 10px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-ink); margin-bottom: 12px; font-size: 13px; }
+.banner.err { background: var(--err-bg, var(--warn-bg)); }
+.banner a { color: inherit; }
 .banner ul { margin: 4px 0 0; padding-left: 18px; }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
@@ -109,9 +111,12 @@ footer code { font-size: 11px; }
     <h1>投资组合模拟追踪</h1>
     <span class="sub" id="asof"></span>
     <span class="spacer"></span>
+    <button class="btn" id="refresh" title="立即重新下载行情并计算">⟳ 更新</button>
+    <button class="btn" id="key" title="设置更新密钥（只存在这个浏览器里）">🔑</button>
     <button class="btn" id="updown" title="切换涨跌颜色"></button>
     <button class="btn" id="theme" title="切换浅色/深色">◐</button>
   </header>
+  <div id="upd"></div>
   <div id="banners"></div>
 
   <div class="filters">
@@ -132,7 +137,7 @@ footer code { font-size: 11px; }
 </div>
 
 <script>
-const DATA = /*__DATA__*/null;
+let DATA = /*__DATA__*/null;
 const BENCH = DATA.benchmarks;
 const SERIES = [
   { key: "portfolio", label: "组合", color: "var(--s-port)", width: 2.5 },
@@ -171,6 +176,7 @@ const px = v => v == null ? "—" : v >= 100 ? v.toFixed(2) : v >= 1 ? v.toFixed
 const md = s => s ? s.slice(5) : "";
 
 /* ---------- 顶部 ---------- */
+function renderTop() {
 $("#asof").textContent = DATA.as_of ? `行情截至 ${DATA.as_of} 收盘 · 持有 ${DATA.hold_weeks} 周 · 次日开盘买入 / 到期开盘卖出 · 复权价` : "还没有行情数据";
 {
   let h = "";
@@ -180,6 +186,8 @@ $("#asof").textContent = DATA.as_of ? `行情截至 ${DATA.as_of} 收盘 · 持�
   $("#banners").innerHTML = h;
 }
 $("#foot").innerHTML = `页面生成于 ${esc(DATA.generated_at)} (UTC)。收益 = 各股票（复权价 ÷ 买入日复权开盘价 − 1）按权重加权，中途不调仓。基准用同样的买卖日。`;
+}
+renderTop();
 
 /* ---------- 总览表 ---------- */
 let filter = { status: "all", q: "" };
@@ -389,6 +397,101 @@ function route() {
   else { $("#detail").hidden = true; current = null; renderOverview(); }
 }
 addEventListener("hashchange", route);
+
+/* ---------- 打开页面时自动更新 ----------
+   GitHub Pages 是静态网页，不能自己下载行情。所以：网页先读最新的 data.json（绕过缓存）；
+   如果数据没到最近一个收盘的交易日，就用本浏览器里存的密钥触发 GitHub Actions 重算，
+   每 15 秒查一次，新数据出来后直接换上，不用再刷新页面。 */
+const REPO = "k8ysun/invest-tracker", WORKFLOW = "update.yml";
+const API = `https://api.github.com/repos/${REPO}/actions`;
+const LAG = 20 * 60e3;          // 收盘后 20 分钟才算“已收盘”
+const WAIT = 10 * 60e3;         // 一次更新最多等 10 分钟
+const upd = (html, kind = "") => $("#upd").innerHTML = html ? `<div class="banner ${kind}">${html}</div>` : "";
+const runsLink = `<a href="https://github.com/${REPO}/actions" target="_blank" rel="noopener">GitHub Actions</a>`;
+
+function expectedAsOf() {       // 现在应该能拿到的最新收盘日；DATA.closes 来自 NYSE 日历，含节假日和半天交易日
+  const now = Date.now(); let e = null;
+  for (const [d, c] of DATA.closes || []) if (c + LAG <= now) e = d;
+  return e;
+}
+const isStale = () => { const e = expectedAsOf(); return !DATA.as_of || (e && DATA.as_of < e) || !(DATA.closes || []).length; };
+
+async function fetchData() {
+  const r = await fetch(`data.json?t=${Date.now()}`, { cache: "no-store" });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+function swapIn(d) {
+  if (d.generated_at === DATA.generated_at) return false;
+  DATA = d; renderTop(); renderOverview(); if (current) renderDetail(current);
+  return true;
+}
+function askToken() {
+  const t = prompt("粘贴 GitHub 访问密钥（只需要 Actions 读写权限）。它只存在这个浏览器里。留空 = 删除已存的密钥。", "");
+  if (t === null) return null;
+  if (t.trim()) store.set("gh_token", t.trim()); else { try { localStorage.removeItem("gh_token"); } catch {} }
+  return t.trim() || null;
+}
+async function trigger(manual) {
+  const token = store.get("gh_token") || (manual ? askToken() : null);
+  if (!token) {
+    if (isStale()) upd(`数据截至 ${DATA.as_of || "—"}，最新收盘日是 ${expectedAsOf()}。点右上角 🔑 设置更新密钥后，打开页面就会自动更新。`);
+    return;
+  }
+  upd("正在请 GitHub 更新数据……");
+  const r = await fetch(`${API}/workflows/${WORKFLOW}/dispatches`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+    body: JSON.stringify({ ref: "main" }),
+  }).catch(() => null);
+  if (!r || r.status !== 204) {
+    const bad = r && (r.status === 401 || r.status === 403 || r.status === 404);
+    upd(bad ? `密钥无效或权限不够（${r.status}），点 🔑 重新设置。` : `没能触发更新（${r ? r.status : "网络错误"}），稍后再试或去 ${runsLink} 手动运行。`, "err");
+    return;
+  }
+  store.set("upd_job", JSON.stringify({ at: Date.now(), gen: DATA.generated_at }));
+  poll();
+}
+let polling = false;
+async function poll() {
+  if (polling) return; polling = true;
+  const job = JSON.parse(store.get("upd_job") || "null");
+  const token = store.get("gh_token");
+  while (job && Date.now() - job.at < WAIT) {
+    const secs = Math.round((Date.now() - job.at) / 1000);
+    upd(`正在更新：GitHub 重新下载行情并计算（已等 ${secs} 秒，一般 2–3 分钟）。旧数据先照常显示，新数据出来会自动换上。`);
+    await new Promise(r => setTimeout(r, 15e3));
+    try {
+      const d = await fetchData();
+      if (d.generated_at !== job.gen) {
+        swapIn(d); store.set("upd_job", "null"); polling = false;
+        upd(isStale() ? `已更新，但 Yahoo 还没有 ${expectedAsOf()} 的收盘数据（数据截至 ${DATA.as_of}）。过一会儿再打开页面会再试。`
+                      : `已更新到 ${DATA.as_of} 收盘。`);
+        return;
+      }
+    } catch {}
+    if (token) try {
+      const r = await fetch(`${API}/runs?event=workflow_dispatch&per_page=1`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const run = (await r.json()).workflow_runs?.[0];
+      if (run && Date.parse(run.created_at) >= job.at - 60e3 && run.status === "completed" && run.conclusion !== "success") {
+        store.set("upd_job", "null"); polling = false;
+        upd(`更新失败（${run.conclusion}）。可能是 Yahoo 临时不可用。<a href="${run.html_url}" target="_blank" rel="noopener">看运行记录</a>`, "err");
+        return;
+      }
+    } catch {}
+  }
+  polling = false;
+  if (job) { store.set("upd_job", "null"); upd(`等了 10 分钟还没有新数据，去 ${runsLink} 看看是否在排队或失败。`, "err"); }
+}
+$("#refresh").onclick = () => trigger(true);
+$("#key").onclick = () => { if (askToken() !== null || store.get("gh_token")) trigger(false); };
+
+(async () => {
+  if (DATA.mock) return;
+  try { swapIn(await fetchData()); } catch {}         // 页面本身可能被浏览器 / CDN 缓存 10 分钟，以 data.json 为准
+  const job = JSON.parse(store.get("upd_job") || "null");
+  if (job && Date.now() - job.at < WAIT && job.gen === DATA.generated_at) return poll();   // 上一次触发的更新还在跑
+  if (isStale()) trigger(false);
+})();
 renderOverview();
 if (location.hash) route();
 else if (DATA.portfolios.length) { const first = DATA.portfolios.find(p => p.status === "active") || DATA.portfolios[0]; renderDetail(first.id); }

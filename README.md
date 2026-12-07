@@ -1,6 +1,6 @@
 # 投资组合模拟追踪
 
-每周把选股结果上传到 `picks/`，每天美股收盘后自动更新看板（北京时间 06:30、09:15、12:15 各尝试一次）。
+每周把选股结果上传到 `picks/`。看板**打开时才更新**：如果数据没到最近一个收盘的交易日，网页会自动让 GitHub 重新下载行情并计算（约 2–3 分钟），新数据出来后自动换上。
 
 看板地址：https://k8ysun.github.io/invest-tracker/
 
@@ -31,9 +31,16 @@
 
 CSV 只需要有 `ticker` 列，其余列（name、model_rank、model_score 等）会显示在个股明细里。
 
-## 手动更新
+## 更新
 
-仓库 → **Actions → 更新看板 → Run workflow**。
+- 打开看板时自动判断：数据没到最近一个收盘日（收盘后 20 分钟起算，含节假日和半天交易日）就自动更新。
+- 右上角 **⟳ 更新**：任何时候强制重算一次。
+- 需要先点 **🔑** 粘贴一次 GitHub 访问密钥（每个浏览器 / 设备一次，只存在本浏览器里）：
+  GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token；
+  Repository access 只选 `invest-tracker`；Permissions → Repository permissions → **Actions: Read and write**；其他都不选。
+- 没有密钥的设备只能看到上一次更新的数据。
+- 也可以在仓库 **Actions → 更新看板 → Run workflow** 手动运行。
+- 盘中运行不会把当天未收盘的价格算进去（只用已经收盘的交易日）。
 
 ## 本地测试
 
