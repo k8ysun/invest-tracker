@@ -1,0 +1,16 @@
+ticker,name,model_rank,model_score,times_dropped_of_5,weight
+AGNT,"Agnt, Inc.",2,0.1738,2,0.066667
+OLMA,"Olema Oncology, Inc.",3,0.1592,0,0.066667
+WVE,"Wave Life Sciences, Inc.",4,0.1586,0,0.066667
+MLYS,"Mineralys Therapeutics, Inc.",5,0.157,0,0.066667
+CABA,"Cabaletta Bio, Inc.",7,0.1354,0,0.066667
+GERN,Geron Corp,8,0.1277,0,0.066667
+CLNE,Clean Energy Fuels Corp.,9,0.1228,0,0.066667
+REI,"Ring Energy, Inc.",10,0.1134,0,0.066667
+MLTX,Moonlake Immunotherapeutics,11,0.104,0,0.066667
+VHI,Valhi Inc,13,0.1007,0,0.066667
+SNDX,Syndax Pharmaceuticals Inc,14,0.0946,0,0.066667
+SLDB,Solid Biosciences Inc.,16,0.0922,0,0.066667
+F,Ford Motor Co,17,0.0919,0,0.066667
+BTE,Baytex Energy Corp.,18,0.0901,0,0.066667
+CAL,Caleres Inc,19,0.089,0,0.066667
