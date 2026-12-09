@@ -415,6 +415,14 @@ function expectedAsOf() {       // 现在应该能拿到的最新收盘日；DAT
   return e;
 }
 const isStale = () => { const e = expectedAsOf(); return !DATA.as_of || (e && DATA.as_of < e) || !(DATA.closes || []).length; };
+// 日期已是最新、但有股票缺最新一天：每 30 分钟最多自动重试一次，免得每次打开都触发
+const LAG_RETRY = 30 * 60e3;
+const lagNote = () => (DATA.lagging || []).length ? `Yahoo 还缺 ${DATA.lagging.join("、")} 的 ${DATA.as_of} 数据` : "";
+function lagDue() {
+  if (!(DATA.lagging || []).length) return false;
+  const t = JSON.parse(store.get("lag_try") || "null");
+  return !t || t.as_of !== DATA.as_of || Date.now() - t.at >= LAG_RETRY;
+}
 
 async function fetchData() {
   const r = await fetch(`data.json?t=${Date.now()}`, { cache: "no-store" });
@@ -435,7 +443,8 @@ function askToken() {
 async function trigger(manual) {
   const token = store.get("gh_token") || (manual ? askToken() : null);
   if (!token) {
-    if (isStale()) upd(`数据截至 ${DATA.as_of || "—"}，最新收盘日是 ${expectedAsOf()}。点右上角 🔑 设置更新密钥后，打开页面就会自动更新。`);
+    if (!isStale() && lagNote()) upd(`${lagNote()}。点右上角 🔑 设置更新密钥后，打开页面就会自动更新。`);
+    else if (isStale()) upd(`数据截至 ${DATA.as_of || "—"}，最新收盘日是 ${expectedAsOf()}。点右上角 🔑 设置更新密钥后，打开页面就会自动更新。`);
     return;
   }
   upd("正在请 GitHub 更新数据……");
@@ -449,6 +458,7 @@ async function trigger(manual) {
     return;
   }
   store.set("upd_job", JSON.stringify({ at: Date.now(), gen: DATA.generated_at }));
+  if ((DATA.lagging || []).length) store.set("lag_try", JSON.stringify({ as_of: DATA.as_of, at: Date.now() }));
   poll();
 }
 let polling = false;
@@ -465,7 +475,8 @@ async function poll() {
       if (d.generated_at !== job.gen) {
         swapIn(d); store.set("upd_job", "null"); polling = false;
         upd(isStale() ? `已更新，但 Yahoo 还没有 ${expectedAsOf()} 的收盘数据（数据截至 ${DATA.as_of}）。过一会儿再打开页面会再试。`
-                      : `已更新到 ${DATA.as_of} 收盘。`);
+            : lagNote() ? `已更新到 ${DATA.as_of} 收盘，但${lagNote()}，30 分钟后再打开页面会再试（也可以点 ⟳ 更新）。`
+                        : `已更新到 ${DATA.as_of} 收盘。`);
         return;
       }
     } catch {}
@@ -490,7 +501,8 @@ $("#key").onclick = () => { if (askToken() !== null || store.get("gh_token")) tr
   try { swapIn(await fetchData()); } catch {}         // 页面本身可能被浏览器 / CDN 缓存 10 分钟，以 data.json 为准
   const job = JSON.parse(store.get("upd_job") || "null");
   if (job && Date.now() - job.at < WAIT && job.gen === DATA.generated_at) return poll();   // 上一次触发的更新还在跑
-  if (isStale()) trigger(false);
+  if (isStale() || lagDue()) trigger(false);
+  else if (lagNote()) upd(`${lagNote()}，30 分钟内会自动再试（也可以点 ⟳ 更新）。`);
 })();
 renderOverview();
 if (location.hash) route();

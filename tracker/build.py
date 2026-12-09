@@ -364,6 +364,20 @@ def build(mock: bool, as_of: date | None) -> dict:
         out_ports.append(base)
 
     out_ports.sort(key=lambda x: (x["signal_date"], x["id"]), reverse=True)
+
+    # 持有中的股票如果缺最新一天（Yahoo 有时收盘后几小时才补齐个别股票），网页据此再触发更新。
+    # 最后一行早于 5 个交易日前的视为退市/停牌，不算。
+    lagging = set()
+    if last_data is not None:
+        recent = market_days[-6] if len(market_days) >= 6 else market_days[0]
+        for p in out_ports:
+            if p["status"] != "active":
+                continue
+            for h in p["holdings"]:
+                px = prices.get(h["ticker"])
+                have = sorted(d for d in px.dropna(subset=["Close"]).index if d <= last_data) if px is not None else []
+                if not have or (recent <= have[-1] < last_data):
+                    lagging.add(h["ticker"])
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="minutes"),
         "as_of": last_data.isoformat() if last_data else None,
@@ -372,6 +386,7 @@ def build(mock: bool, as_of: date | None) -> dict:
         "benchmarks": [{"ticker": b, "name": n} for b, n in BENCHMARKS],
         "portfolios": out_ports,
         "errors": errors,
+        "lagging": sorted(lagging),
         # 网页用它判断“数据是不是到最近一个收盘日”，不是就自动触发更新
         "closes": [[d.isoformat(), int(c.timestamp() * 1000)]
                    for d, c in session_closes(today - timedelta(days=10), today + timedelta(days=150))],
